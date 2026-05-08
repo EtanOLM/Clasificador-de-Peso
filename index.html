@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clasificador de Peso Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f3f4f6; }
+        canvas { 
+            background: #ffffff;
+            border-radius: 1rem;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+            touch-action: none;
+            max-width: 100%;
+            height: auto;
+        }
+        .slider {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 6px;
+            border-radius: 5px;
+            background: #e5e7eb;
+            outline: none;
+        }
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #2563eb;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .slider-green::-webkit-slider-thumb { background: #16a34a; }
+        .slider-red::-webkit-slider-thumb { background: #dc2626; }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div class="bg-white p-6 rounded-3xl shadow-2xl max-w-md w-full border border-gray-100">
+        <header class="mb-4 text-center">
+            <h1 class="text-2xl font-black text-gray-800 uppercase tracking-tighter">Clasificador de Peso</h1>
+            <p class="text-[10px] text-gray-400 font-bold uppercase tracking-widest">Configuración de Trampas</p>
+        </header>
+
+        <div class="relative flex justify-center mb-6">
+            <canvas id="gameCanvas" width="350" height="500"></canvas>
+        </div>
+
+        <div class="space-y-4">
+            <!-- Control de la Pelota -->
+            <div class="bg-blue-50 p-3 rounded-xl border border-blue-100">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="text-[10px] font-black text-blue-600 uppercase">Peso Pelota</span>
+                    <span id="weightDisplay" class="text-sm font-black text-blue-700">150g</span>
+                </div>
+                <input type="range" id="weightSlider" min="10" max="500" step="10" value="150" class="slider">
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <!-- Control Verde -->
+                <div class="bg-green-50 p-3 rounded-xl border border-green-100">
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-[10px] font-black text-green-600 uppercase">Límite Verde</span>
+                        <span id="greenLimitDisplay" class="text-sm font-black text-green-700">200g</span>
+                    </div>
+                    <input type="range" id="greenSlider" min="0" max="500" step="10" value="200" class="slider slider-green">
+                </div>
+
+                <!-- Control Rojo -->
+                <div class="bg-red-50 p-3 rounded-xl border border-red-100">
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-[10px] font-black text-red-600 uppercase">Límite Rojo</span>
+                        <span id="redLimitDisplay" class="text-sm font-black text-red-700">100g</span>
+                    </div>
+                    <input type="range" id="redSlider" min="0" max="500" step="10" value="100" class="slider slider-red">
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="launchBtn" class="flex-[2] py-3 bg-gray-900 text-white rounded-xl font-black text-xs uppercase tracking-widest hover:bg-black active:scale-95 transition-all shadow-lg">
+                    Lanzar
+                </button>
+                <button id="resetBtn" class="flex-1 py-3 bg-gray-100 text-gray-600 rounded-xl font-bold text-xs uppercase hover:bg-gray-200 transition-all">
+                    Reset
+                </button>
+            </div>
+
+            <div id="statusMessage" class="py-2 px-4 rounded-xl text-center text-[10px] font-black uppercase border bg-gray-50 text-gray-400 border-gray-100">
+                Ajusta los límites y lanza
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Elementos UI
+        const weightSlider = document.getElementById('weightSlider');
+        const weightDisplay = document.getElementById('weightDisplay');
+        const greenSlider = document.getElementById('greenSlider');
+        const greenLimitDisplay = document.getElementById('greenLimitDisplay');
+        const redSlider = document.getElementById('redSlider');
+        const redLimitDisplay = document.getElementById('redLimitDisplay');
+        
+        const launchBtn = document.getElementById('launchBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const statusMessage = document.getElementById('statusMessage');
+
+        // Estado del Juego
+        let ball = { x: 120, y: 40, vx: 0, vy: 0, radius: 10, active: false };
+        let weight = 150;
+        let greenLimit = 200;
+        let redLimit = 100;
+        let traps = { green: false, red: false };
+        let animationId;
+
+        const walls = [
+            [80, 20, 80, 200], [160, 20, 160, 150], [160, 150, 210, 200],
+            [210, 200, 210, 310], [150, 235, 150, 450], [210, 350, 210, 450],
+            [80, 200, 80, 450], [280, 250, 280, 450], [50, 450, 310, 450]
+        ];
+
+        // Listeners
+        weightSlider.oninput = (e) => { weight = parseInt(e.target.value); weightDisplay.textContent = weight + 'g'; if(!ball.active) resetGame(); };
+        greenSlider.oninput = (e) => { greenLimit = parseInt(e.target.value); greenLimitDisplay.textContent = greenLimit + 'g'; if(!ball.active) resetGame(); };
+        redSlider.oninput = (e) => { redLimit = parseInt(e.target.value); redLimitDisplay.textContent = redLimit + 'g'; if(!ball.active) resetGame(); };
+
+        function resetGame() {
+            ball = { x: 120, y: 40, vx: 0, vy: 0, radius: 10, active: false };
+            traps = { green: false, red: false };
+            statusMessage.textContent = "Listo para clasificar";
+            statusMessage.className = "py-2 px-4 rounded-xl text-center text-[10px] font-black uppercase border bg-gray-50 text-gray-400 border-gray-100";
+        }
+
+        launchBtn.onclick = () => { if (ball.active) return; resetGame(); ball.active = true; statusMessage.textContent = "Procesando..."; };
+        resetBtn.onclick = resetGame;
+
+        function closestPointOnSegment(px, py, x1, y1, x2, y2) {
+            const l2 = Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2);
+            if (l2 === 0) return { x: x1, y: y1 };
+            let t = Math.max(0, Math.min(1, ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2));
+            return { x: x1 + t * (x2 - x1), y: y1 + t * (y2 - y1) };
+        }
+
+        function update() {
+            if (!ball.active) return;
+            ball.vy += 0.25;
+            ball.x += ball.vx;
+            ball.y += ball.vy;
+
+            walls.forEach(w => {
+                const closest = closestPointOnSegment(ball.x, ball.y, w[0], w[1], w[2], w[3]);
+                const dx = ball.x - closest.x, dy = ball.y - closest.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                if (distance < ball.radius) {
+                    const nx = dx / distance || 0, ny = dy / distance || 1;
+                    ball.x += nx * (ball.radius - distance);
+                    ball.y += ny * (ball.radius - distance);
+                    const dot = ball.vx * nx + ball.vy * ny;
+                    ball.vx = (ball.vx - 2 * dot * nx) * 0.2;
+                    ball.vy = (ball.vy - 2 * dot * ny) * 0.2;
+                    if (w[1] !== w[3]) ball.vx += 0.5;
+                }
+            });
+
+            // Lógica de Trampa Verde Dinámica
+            if (!traps.green) {
+                const closest = closestPointOnSegment(ball.x, ball.y, 80, 200, 150, 235);
+                const dx = ball.x - closest.x, dy = ball.y - closest.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < ball.radius) {
+                    if (weight > greenLimit) traps.green = true;
+                    else {
+                        ball.x += (dx/dist) * (ball.radius - dist);
+                        ball.y += (dy/dist) * (ball.radius - dist);
+                        ball.vx = 2.5; ball.vy *= 0.5;
+                    }
+                }
+            }
+
+            // Lógica de Trampa Roja Dinámica
+            if (!traps.red) {
+                const closest = closestPointOnSegment(ball.x, ball.y, 150, 310, 210, 350);
+                const dx = ball.x - closest.x, dy = ball.y - closest.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < ball.radius) {
+                    if (weight > redLimit) traps.red = true;
+                    else {
+                        ball.x += (dx/dist) * (ball.radius - dist);
+                        ball.y += (dy/dist) * (ball.radius - dist);
+                        ball.vx = 2.5; ball.vy *= 0.5;
+                    }
+                }
+            }
+
+            if (ball.y + ball.radius >= 450) {
+                ball.y = 450 - ball.radius; ball.active = false;
+                if (ball.x < 150) { statusMessage.textContent = "RESULTADO: PESADA"; statusMessage.className = "py-2 px-4 rounded-xl text-center text-[10px] font-black uppercase border bg-green-50 text-green-700 border-green-200"; }
+                else if (ball.x < 210) { statusMessage.textContent = "RESULTADO: MEDIA"; statusMessage.className = "py-2 px-4 rounded-xl text-center text-[10px] font-black uppercase border bg-yellow-50 text-yellow-700 border-yellow-200"; }
+                else { statusMessage.textContent = "RESULTADO: LIGERA"; statusMessage.className = "py-2 px-4 rounded-xl text-center text-[10px] font-black uppercase border bg-red-50 text-red-700 border-red-200"; }
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = '#1a202c'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+            walls.forEach(w => { ctx.beginPath(); ctx.moveTo(w[0], w[1]); ctx.lineTo(w[2], w[3]); ctx.stroke(); });
+
+            // Dibujar Trampa Verde con su límite actual
+            ctx.strokeStyle = '#16a34a'; ctx.beginPath();
+            if (!traps.green) { ctx.moveTo(80, 200); ctx.lineTo(150, 235); } 
+            else { ctx.moveTo(80, 200); ctx.lineTo(85, 280); }
+            ctx.stroke();
+            ctx.fillStyle = '#16a34a'; ctx.font = '8px black sans-serif'; ctx.fillText(`>${greenLimit}g`, 115, 215);
+
+            // Dibujar Trampa Roja con su límite actual
+            ctx.strokeStyle = '#dc2626'; ctx.beginPath();
+            if (!traps.red) { ctx.moveTo(150, 310); ctx.lineTo(210, 350); } 
+            else { ctx.moveTo(150, 310); ctx.lineTo(155, 390); }
+            ctx.stroke();
+            ctx.fillStyle = '#dc2626'; ctx.fillText(`>${redLimit}g`, 185, 325);
+
+            ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText('PESADA', 115, 475); ctx.fillText('MEDIA', 180, 475); ctx.fillText('LIGERA', 245, 475);
+
+            ctx.fillStyle = '#2563eb'; ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = 'white'; ctx.font = 'bold 9px sans-serif'; ctx.fillText(weight + 'g', ball.x, ball.y + 3);
+
+            update();
+            requestAnimationFrame(draw);
+        }
+        draw();
+    </script>
+</body>
+</html>
